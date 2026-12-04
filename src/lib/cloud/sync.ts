@@ -1,4 +1,4 @@
-import type { CaseFile, DemoState, Role, Staff } from "@/lib/demo/model";
+import type { CaseFile, AppState, Role, Staff } from "@/lib/app/model";
 import { sb } from "./client";
 
 const BUCKET = "case-files";
@@ -7,14 +7,14 @@ const signedToPath = new Map<string, string>(); // لینک موقت → مسی�
 const uploaded = new Map<string, string>(); // data URL → مسیر (برای آپلود دوباره نکردن)
 const client = () => sb!;
 
-type Notice = DemoState["notices"][number];
-type Policy = DemoState["policy"];
+type Notice = AppState["notices"][number];
+type Policy = AppState["policy"];
 
 // ───────── پروفایل‌ها ─────────
 type ProfileRow = { id: string; name: string; personnel: string; title: string; unit: string; username: string; role: string; active: boolean };
 export const mapProfile = (r: ProfileRow): Staff => ({
   id: r.id, name: r.name, personnel: r.personnel, title: r.title, unit: r.unit,
-  username: r.username, password: "", role: r.role as Role, active: r.active,
+  username: r.username, role: r.role as Role, active: r.active,
 });
 export async function fetchProfiles(): Promise<Staff[]> {
   const { data, error } = await client().from("profiles").select("*").order("created_at");

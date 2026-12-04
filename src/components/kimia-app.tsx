@@ -2,22 +2,22 @@ import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Bell, FileText, LayoutDashboard, LogOut, Menu, Scale, Search, Settings, Upload, Users, X } from "lucide-react";
 import {
   approvalsComplete,
+  DEFAULT_POLICY,
   caseStatus,
   nowStamp,
   pathOf,
   SLOT_LABEL,
   SLOT_ROLE,
   type CaseFile,
-  type DemoState,
+  type AppState,
   type Mark,
   type Role,
   type Slot,
   type Step,
-} from "@/lib/demo/model";
-import { createSeed, STORAGE_KEY } from "@/lib/demo/seed";
+} from "@/lib/app/model";
 import { cloudEnabled as CLOUD } from "@/lib/cloud/client";
 import { useCloud } from "@/lib/cloud/use-cloud";
-import { buildStaff, SIGNUP_ROLES, validateSignup, verifyLogin } from "@/lib/demo/accounts";
+import { SIGNUP_ROLES, validateSignup } from "@/lib/app/accounts";
 
 type Page = "dash" | "inbox" | "new" | "cases" | "file" | "scale" | "archive" | "notices" | "reports" | "staff" | "settings";
 
@@ -45,8 +45,7 @@ function canReturn(role: Role) {
 }
 
 export function KimiaApp() {
-  const [data, setData] = useState<DemoState>(() => (CLOUD ? { session: null, staff: [], cases: [], notices: [], policy: createSeed().policy } : createSeed()));
-  const [booted, setBooted] = useState(false);
+  const [data, setData] = useState<AppState>({ session: null, staff: [], cases: [], notices: [], policy: DEFAULT_POLICY });
   const [page, setPage] = useState<Page>("dash");
   const [openId, setOpenId] = useState<string | null>(null);
   const [q, setQ] = useState("");
@@ -60,28 +59,11 @@ export function KimiaApp() {
 
   const cloud = useCloud(data, setData);
 
-  useEffect(() => {
-    if (CLOUD) {
-      setBooted(true);
-      return;
-    }
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) setData(JSON.parse(raw) as DemoState);
-    } catch {
-      /* seed */
-    }
-    setBooted(true);
-  }, []);
-  useEffect(() => {
-    if (booted && !CLOUD) localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-  }, [data, booted]);
-
   function ping(text: string, ms = 2200) {
     setToast(text);
     window.setTimeout(() => setToast(""), ms);
   }
-  function patch(fn: (d: DemoState) => DemoState) {
+  function patch(fn: (d: AppState) => AppState) {
     setData(fn);
   }
   const me = data.staff.find((s) => s.id === data.session) ?? null;
@@ -91,65 +73,40 @@ export function KimiaApp() {
     if (meId) setPage(meRole === "weighbridge" ? "scale" : meRole === "archive" ? "archive" : "dash");
   }, [meId, meRole]);
 
-  function notify(text: string, caseId: string, d: DemoState): DemoState {
+  function notify(text: string, caseId: string, d: AppState): AppState {
     return { ...d, notices: [{ id: "n" + Date.now(), text, at: nowStamp(), caseId, read: false }, ...d.notices] };
-  }
-  function enter(found: DemoState["staff"][number]) {
-    patch((d) => ({ ...d, session: found.id }));
-    setPage(found.role === "weighbridge" ? "scale" : found.role === "archive" ? "archive" : "dash");
   }
   async function login(username: string, password: string) {
     setBusy(true);
-    try {
-      if (CLOUD) {
-        const r = await cloud.login(username, password);
-        if (r.error) ping(r.error, 4000);
-        return;
-      }
-      const found = await verifyLogin(data.staff, username, password);
-      if (!found) return ping("نام کاربری یا رمز اشتباه است");
-      enter(found);
-    } catch {
-      ping("ورود در این مرورگر پشتیبانی نمی‌شود");
-    } finally {
-      setBusy(false);
-    }
+    const r = await cloud.login(username, password);
+    setBusy(false);
+    if (r.error) ping(r.error, 4000);
   }
   async function signup() {
-    const err = validateSignup(CLOUD ? [] : data.staff, reg);
+    const err = validateSignup(reg);
     if (err) return ping(err);
     setBusy(true);
-    try {
-      if (CLOUD) {
-        const r = await cloud.signup(reg);
-        if (r.error) ping(r.error, 4500);
-        else if (r.info) {
-          ping(r.info, 5000);
-          setMode("login");
-        }
-        if (!r.error) setReg({ name: "", username: "", password: "", confirm: "", role: "sales" });
-        return;
-      }
-      const st = await buildStaff(data.staff, reg);
-      setData((d) => ({ ...d, staff: [...d.staff, st], session: st.id }));
-      setPage(st.role === "weighbridge" ? "scale" : st.role === "archive" ? "archive" : "dash");
-      setReg({ name: "", username: "", password: "", confirm: "", role: "sales" });
-    } catch {
-      ping("ثبت‌نام در این مرورگر پشتیبانی نمی‌شود");
-    } finally {
-      setBusy(false);
+    const r = await cloud.signup(reg);
+    setBusy(false);
+    if (r.error) return ping(r.error, 4500);
+    setReg({ name: "", username: "", password: "", confirm: "", role: "sales" });
+    if (r.info) {
+      ping(r.info, 5000);
+      setMode("login");
     }
   }
 
-  if (CLOUD && !cloud.ready) {
+  if (!CLOUD) {
+    return <div className="grid min-h-screen place-items-center bg-night px-6 text-center text-sm text-card">اتصال به سرور تنظیم نشده است. با مدیر سیستم تماس بگیرید.</div>;
+  }
+  if (!cloud.ready) {
     return <div className="grid min-h-screen place-items-center bg-night text-sm text-card">در حال بارگذاری…</div>;
   }
 
   if (!me) {
     return (
       <div className="min-h-screen bg-night text-card">
-        <Banner />
-        <div className="mx-auto grid min-h-[calc(100vh-40px)] max-w-5xl items-center gap-8 px-4 py-8 md:grid-cols-2">
+        <div className="mx-auto grid min-h-screen max-w-5xl items-center gap-8 px-4 py-8 md:grid-cols-2">
           <div>
             <p className="text-sm text-clay-soft">کیمیا سرام</p>
             <h1 className="mt-2 text-3xl font-bold leading-tight">گردش دیجیتال حواله</h1>
@@ -187,7 +144,7 @@ export function KimiaApp() {
               </>
             )}
             <button disabled={busy} className="w-full rounded-lg bg-clay py-2.5 text-card disabled:opacity-60" type="submit">{mode === "login" ? "ورود" : "ساخت حساب و ورود"}</button>
-            <p className="mt-3 text-center text-xs text-muted">{CLOUD ? (mode === "signup" ? "حساب جدید پس از تأیید مدیر سیستم فعال می‌شود (کاربر اول، مدیر سیستم است)." : "حساب شما روی سرور ذخیره شده و روی همه دستگاه‌ها کار می‌کند.") : "حساب‌ها فعلاً فقط روی همین دستگاه ذخیره می‌شوند."}</p>
+            <p className="mt-3 text-center text-xs text-muted">{mode === "signup" ? "حساب جدید پس از تأیید مدیر سیستم فعال می‌شود." : "با همان نام کاربری و رمز، روی همه دستگاه‌ها وارد شوید."}</p>
           </form>
         </div>
       </div>
@@ -233,11 +190,11 @@ export function KimiaApp() {
         step: next,
         returned: false,
         marks: [...row.marks.filter((m) => !(m.slot === slot && m.stale)), mark],
-        history: [...row.history, { at: nowStamp(), actor: who.name, action: method === "sign" ? "امضای دستی نمایشی" : "تأیید و مهر نمایشی", note: SLOT_LABEL[slot] }],
+        history: [...row.history, { at: nowStamp(), actor: who.name, action: method === "sign" ? "امضای دستی" : "تأیید و مهر", note: SLOT_LABEL[slot] }],
       }),
       next === "scale" ? "تأییدها کامل شد و پرونده به باسکول و بایگانی رفت." : "پرونده به مرحله بعد رفت.",
     );
-    ping("تأیید نمایشی ثبت شد");
+    ping("تأیید ثبت شد");
   }
 
   function newVersion(id: string, name: string, url: string) {
@@ -315,13 +272,12 @@ export function KimiaApp() {
 
   return (
     <div className="min-h-screen bg-paper text-ink">
-      <Banner />
-      <div className="flex min-h-[calc(100vh-36px)]">
-        <aside className={`no-print fixed inset-y-9 z-20 w-64 bg-night text-card transition-transform md:static md:translate-x-0 ${menu ? "translate-x-0" : "translate-x-full md:translate-x-0"}`}>
+      <div className="flex min-h-screen">
+        <aside className={`no-print fixed inset-y-0 z-20 w-64 bg-night text-card transition-transform md:static md:translate-x-0 ${menu ? "translate-x-0" : "translate-x-full md:translate-x-0"}`}>
           <div className="flex items-center justify-between border-b border-white/10 px-4 py-4">
             <div>
               <div className="font-bold">کیمیا سرام</div>
-              <div className="text-xs text-line">حواله دیجیتال — دمو</div>
+              <div className="text-xs text-line">حواله دیجیتال</div>
             </div>
             <button className="md:hidden" type="button" onClick={() => setMenu(false)} aria-label="بستن"><X size={18} /></button>
           </div>
@@ -336,14 +292,14 @@ export function KimiaApp() {
           <div className="border-t border-white/10 p-4 text-sm">
             <div>{who.name}</div>
             <div className="text-xs text-line">{who.title}</div>
-            <button type="button" className="mt-3 flex items-center gap-1 text-xs" onClick={() => (CLOUD ? void cloud.logout() : patch((d) => ({ ...d, session: null })))}>
+            <button type="button" className="mt-3 flex items-center gap-1 text-xs" onClick={() => void cloud.logout()}>
               <LogOut size={14} /> خروج
             </button>
           </div>
         </aside>
         {menu && <button className="fixed inset-0 z-10 bg-black/40 md:hidden" aria-label="بستن" onClick={() => setMenu(false)} />}
         <div className="min-w-0 flex-1">
-          <header className="no-print sticky top-9 z-10 flex items-center gap-3 border-b border-line bg-card px-4 py-3">
+          <header className="no-print sticky top-0 z-10 flex items-center gap-3 border-b border-line bg-card px-4 py-3">
             <button type="button" className="md:hidden" onClick={() => setMenu(true)} aria-label="منو"><Menu /></button>
             <h1 className="font-semibold">{page === "file" ? "پرونده حواله" : nav.find((n) => n.id === page)?.label}</h1>
             <div className="relative mr-auto w-full max-w-xs">
@@ -469,31 +425,13 @@ export function KimiaApp() {
                 }}
               />
             )}
-            {who.role === "admin" && (
-              <button
-                type="button"
-                className="no-print mt-6 text-xs text-muted underline"
-                onClick={() => {
-                  const fresh = createSeed();
-                  fresh.session = who.id;
-                  setData(fresh);
-                  ping("داده نمایشی بازنشانی شد");
-                }}
-              >
-                بازنشانی داده‌های نمایشی
-              </button>
-            )}
           </main>
         </div>
       </div>
-      {CLOUD && cloud.syncError && <div className="no-print fixed top-10 left-1/2 z-30 -translate-x-1/2 rounded-full bg-bad px-4 py-1.5 text-xs text-card">ارسال به سرور ناموفق بود؛ دوباره تلاش می‌شود.</div>}
+      {cloud.syncError && <div className="no-print fixed top-3 left-1/2 z-30 -translate-x-1/2 rounded-full bg-bad px-4 py-1.5 text-xs text-card">ارسال به سرور ناموفق بود؛ دوباره تلاش می‌شود.</div>}
       {toast && <div className="fixed bottom-4 left-1/2 z-30 -translate-x-1/2 rounded-full bg-night px-4 py-2 text-sm text-card">{toast}</div>}
     </div>
   );
-}
-
-function Banner() {
-  return <div className="no-print sticky top-0 z-30 bg-clay px-3 py-2 text-center text-xs text-card">نسخه نمایشی – اطلاعات غیرواقعی. مهر و امضا فاقد اعتبار حقوقی است.</div>;
 }
 
 function Icon({ id }: { id: Page }) {
@@ -519,7 +457,7 @@ function Dash({ cases, role, onOpen }: { cases: CaseFile[]; role: Role; onOpen: 
   ];
   return (
     <div className="space-y-4">
-      <p className="text-sm text-muted">نمای {role === "weighbridge" ? "باسکول" : role === "archive" ? "بایگانی" : "مدیریتی"} — اعداد از داده آزمایشی است.</p>
+      <p className="text-sm text-muted">نمای {role === "weighbridge" ? "باسکول" : role === "archive" ? "بایگانی" : "مدیریتی"}</p>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {cards.map(([l, v]) => (
           <div key={l} className="rounded-2xl border border-line bg-card p-4">
@@ -566,7 +504,7 @@ function NewCase({
   canOverride,
   onCreate,
 }: {
-  policy: DemoState["policy"];
+  policy: AppState["policy"];
   canOverride: boolean;
   onCreate: (c: Pick<CaseFile, "route" | "needAccountant" | "needFinance" | "policyNote" | "note" | "originalName" | "originalUrl">) => void;
 }) {
@@ -608,7 +546,7 @@ function NewCase({
         onChange={(e) => {
           const f = e.target.files?.[0];
           if (!f) return;
-          if (f.size > 450_000) return window.alert("در این نسخه آزمایشی فایل را زیر ۴۵۰ کیلوبایت بگذارید.");
+          if (f.size > 10_000_000) return window.alert("حجم فایل باید کمتر از ۱۰ مگابایت باشد.");
           const reader = new FileReader();
           reader.onload = () => setFile({ name: f.name, url: String(reader.result) });
           reader.readAsDataURL(f);
@@ -684,7 +622,7 @@ function CaseView(props: {
                 <img key={m.id} src={m.dataUrl} alt="" className="h-14 rounded bg-white/80" />
               ) : (
                 <div key={m.id} className="stamp">
-                  نمایشی
+                  تأیید شد
                   <b>{m.user}</b>
                   <span>{m.title}</span>
                   <span>{m.at}</span>
@@ -721,7 +659,7 @@ function CaseView(props: {
             </label>
           )}
         </div>
-        <p className="mt-2 text-xs text-muted">فایل اصلی تغییر نمی‌کند. امضا و مهر فقط لایه نمایشی هستند.</p>
+        <p className="mt-2 text-xs text-muted">فایل اصلی تغییر نمی‌کند. امضا و مهر روی یک لایه جدا نمایش داده می‌شوند.</p>
       </section>
       <aside className="space-y-3">
         <section className="rounded-2xl border border-line bg-card p-3 text-sm">
@@ -743,7 +681,7 @@ function CaseView(props: {
           {c.rejectReason && <p className="mt-2 text-bad">رد: {c.rejectReason}</p>}
           {act && (
             <div className="mt-3 flex flex-wrap gap-2">
-              <button type="button" className="rounded-lg bg-ok px-3 py-2 text-xs text-card" onClick={() => props.onApprove("stamp")}>تأیید و مهر نمایشی</button>
+              <button type="button" className="rounded-lg bg-ok px-3 py-2 text-xs text-card" onClick={() => props.onApprove("stamp")}>تأیید و مهر</button>
               <button type="button" className="rounded-lg bg-bad-soft px-3 py-2 text-xs text-bad" onClick={props.onReject}>رد</button>
               <button type="button" className="rounded-lg bg-paper px-3 py-2 text-xs" onClick={props.onStop}>توقف</button>
             </div>
@@ -801,7 +739,8 @@ function CaseView(props: {
             className="mt-2 text-xs"
             onChange={(e) => {
               const f = e.target.files?.[0];
-              if (!f || f.size > 450_000) return;
+              if (!f) return;
+              if (f.size > 10_000_000) return window.alert("حجم فایل باید کمتر از ۱۰ مگابایت باشد.");
               const reader = new FileReader();
               reader.onload = () => props.onAttach({ name: f.name, dataUrl: String(reader.result) });
               reader.readAsDataURL(f);
@@ -876,10 +815,10 @@ function ScaleBoard({
 }) {
   const ready = rows.filter((r) => r.step === "scale");
   const [id, setId] = useState(ready[0]?.id ?? "");
-  const [driver, setDriver] = useState("راننده نمونه");
-  const [plate, setPlate] = useState("۱۲ ب ۳۲۱ ایران ۱۱");
-  const [tare, setTare] = useState(8000);
-  const [gross, setGross] = useState(24000);
+  const [driver, setDriver] = useState("");
+  const [plate, setPlate] = useState("");
+  const [tare, setTare] = useState("");
+  const [gross, setGross] = useState("");
   const [note, setNote] = useState("");
   return (
     <div className="grid gap-4 lg:grid-cols-2">
@@ -888,8 +827,10 @@ function ScaleBoard({
           className="space-y-2 rounded-2xl border border-line bg-card p-4"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!id) return;
-            onSave(id, { driver, plate, enteredAt: nowStamp(), leftAt: nowStamp(), tare, gross, note, operator: "" });
+            const t = Number(tare), g = Number(gross);
+            if (!id || !driver.trim() || !plate.trim() || !(t > 0) || !(g > t)) return window.alert("راننده، خودرو و وزن‌ها را درست وارد کنید (وزن پر باید از وزن خالی بیشتر باشد).");
+            onSave(id, { driver: driver.trim(), plate: plate.trim(), enteredAt: nowStamp(), leftAt: nowStamp(), tare: t, gross: g, note, operator: "" });
+            setDriver(""); setPlate(""); setTare(""); setGross(""); setNote("");
           }}
         >
           <h2 className="font-semibold">ثبت خروج</h2>
@@ -901,9 +842,9 @@ function ScaleBoard({
           </select>
           <input value={driver} onChange={(e) => setDriver(e.target.value)} className="w-full rounded-lg border border-line px-2 py-2 text-sm" placeholder="راننده" />
           <input value={plate} onChange={(e) => setPlate(e.target.value)} className="w-full rounded-lg border border-line px-2 py-2 text-sm" placeholder="خودرو" />
-          <input type="number" value={tare} onChange={(e) => setTare(Number(e.target.value))} className="w-full rounded-lg border border-line px-2 py-2 text-sm" />
-          <input type="number" value={gross} onChange={(e) => setGross(Number(e.target.value))} className="w-full rounded-lg border border-line px-2 py-2 text-sm" />
-          <p className="text-sm">خالص: {(gross - tare).toLocaleString("fa-IR")} کیلوگرم</p>
+          <input type="number" inputMode="numeric" value={tare} onChange={(e) => setTare(e.target.value)} className="w-full rounded-lg border border-line px-2 py-2 text-sm" placeholder="وزن خالی خودرو (کیلوگرم)" />
+          <input type="number" inputMode="numeric" value={gross} onChange={(e) => setGross(e.target.value)} className="w-full rounded-lg border border-line px-2 py-2 text-sm" placeholder="وزن پر خودرو (کیلوگرم)" />
+          <p className="text-sm">خالص: {Math.max(0, Number(gross) - Number(tare)).toLocaleString("fa-IR")} کیلوگرم</p>
           <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="مغایرت یا توضیح" className="w-full rounded-lg border border-line px-2 py-2 text-sm" />
           <button className="w-full rounded-lg bg-clay py-2 text-card" type="submit" disabled={!ready.length}>تأیید خروج</button>
         </form>
@@ -952,7 +893,7 @@ function Reports({ cases }: { cases: CaseFile[] }) {
   );
 }
 
-function StaffTable({ staff, onToggle }: { staff: DemoState["staff"]; onToggle: (id: string) => void }) {
+function StaffTable({ staff, onToggle }: { staff: AppState["staff"]; onToggle: (id: string) => void }) {
   return (
     <div className="overflow-x-auto rounded-2xl border border-line bg-card text-sm">
       <table className="w-full">
@@ -972,7 +913,7 @@ function StaffTable({ staff, onToggle }: { staff: DemoState["staff"]; onToggle: 
   );
 }
 
-function PolicyEditor({ policy, onChange }: { policy: DemoState["policy"]; onChange: (p: DemoState["policy"]) => void }) {
+function PolicyEditor({ policy, onChange }: { policy: AppState["policy"]; onChange: (p: AppState["policy"]) => void }) {
   function row(label: string, key: "normal" | "export") {
     const v = policy[key];
     return (

@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import type { CaseFile, DemoState } from "@/lib/demo/model";
+import type { CaseFile, AppState } from "@/lib/app/model";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { cloudEnabled, emailOf, sb } from "./client";
 import { fetchCases, fetchNotices, fetchPolicy, fetchProfiles, localize, setActive, upsertCases, upsertNotices, upsertPolicy } from "./sync";
-import type { SignupInput } from "@/lib/demo/accounts";
+import type { SignupInput } from "@/lib/app/accounts";
 
-type Notice = DemoState["notices"][number];
+type Notice = AppState["notices"][number];
 type Result = { error?: string; info?: string };
 
-export function useCloud(data: DemoState, setData: Dispatch<SetStateAction<DemoState>>) {
+export function useCloud(data: AppState, setData: Dispatch<SetStateAction<AppState>>) {
   const [ready, setReady] = useState(!cloudEnabled);
   const [syncError, setSyncError] = useState(false);
   const latest = useRef(data);
@@ -50,7 +50,7 @@ export function useCloud(data: DemoState, setData: Dispatch<SetStateAction<DemoS
       setData((d) => ({ ...d, notices: d.notices.some((x) => x.id === n.id) ? d.notices.map((x) => (x.id === n.id ? n : x)) : [n, ...d.notices] }));
     });
     ch.on("postgres_changes", { event: "*", schema: "public", table: "app_settings" }, (p) => {
-      const row = p.new as { updated_by?: string; key?: string; data?: DemoState["policy"] };
+      const row = p.new as { updated_by?: string; key?: string; data?: AppState["policy"] };
       if (row.key !== "policy" || !row.data || row.updated_by === uid.current) return;
       last.current.policy = JSON.stringify(row.data);
       setData((d) => ({ ...d, policy: row.data! }));
