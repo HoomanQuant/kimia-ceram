@@ -15,6 +15,7 @@ import {
   type Step,
 } from "@/lib/demo/model";
 import { createSeed, STORAGE_KEY } from "@/lib/demo/seed";
+import { buildStaff, SIGNUP_ROLES, validateSignup, verifyLogin } from "@/lib/demo/accounts";
 
 type Page = "dash" | "inbox" | "new" | "cases" | "file" | "scale" | "archive" | "notices" | "reports" | "staff" | "settings";
 
@@ -51,6 +52,9 @@ export function KimiaApp() {
   const [menu, setMenu] = useState(false);
   const [user, setUser] = useState("");
   const [pass, setPass] = useState("");
+  const [mode, setMode] = useState<"login" | "signup">("login");
+  const [reg, setReg] = useState({ name: "", username: "", password: "", confirm: "", role: "sales" as Role });
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     try {
@@ -77,11 +81,36 @@ export function KimiaApp() {
   function notify(text: string, caseId: string, d: DemoState): DemoState {
     return { ...d, notices: [{ id: "n" + Date.now(), text, at: nowStamp(), caseId, read: false }, ...d.notices] };
   }
-  function login(username: string, password: string) {
-    const found = data.staff.find((s) => s.username === username && s.password === password && s.active);
-    if (!found) return ping("ورود آزمایشی ناموفق است");
+  function enter(found: DemoState["staff"][number]) {
     patch((d) => ({ ...d, session: found.id }));
     setPage(found.role === "weighbridge" ? "scale" : found.role === "archive" ? "archive" : "dash");
+  }
+  async function login(username: string, password: string) {
+    setBusy(true);
+    try {
+      const found = await verifyLogin(data.staff, username, password);
+      if (!found) return ping("نام کاربری یا رمز اشتباه است");
+      enter(found);
+    } catch {
+      ping("ورود در این مرورگر پشتیبانی نمی‌شود");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function signup() {
+    const err = validateSignup(data.staff, reg);
+    if (err) return ping(err);
+    setBusy(true);
+    try {
+      const st = await buildStaff(data.staff, reg);
+      setData((d) => ({ ...d, staff: [...d.staff, st], session: st.id }));
+      setPage(st.role === "weighbridge" ? "scale" : st.role === "archive" ? "archive" : "dash");
+      setReg({ name: "", username: "", password: "", confirm: "", role: "sales" });
+    } catch {
+      ping("ثبت‌نام در این مرورگر پشتیبانی نمی‌شود");
+    } finally {
+      setBusy(false);
+    }
   }
 
   if (!me) {
@@ -100,21 +129,33 @@ export function KimiaApp() {
             className="rounded-2xl bg-card p-6 text-ink"
             onSubmit={(e) => {
               e.preventDefault();
-              login(user.trim(), pass.trim());
+              if (busy) return;
+              if (mode === "login") void login(user.trim(), pass);
+              else void signup();
             }}
           >
-            <h2 className="mb-3 text-center font-semibold">ورود آزمایشی</h2>
-            <input value={user} onChange={(e) => setUser(e.target.value)} placeholder="نام کاربری" className="mb-2 w-full rounded-lg border border-line px-3 py-2" />
-            <input type="password" value={pass} onChange={(e) => setPass(e.target.value)} placeholder="رمز" className="mb-3 w-full rounded-lg border border-line px-3 py-2" />
-            <button className="w-full rounded-lg bg-clay py-2.5 text-card" type="submit">ورود</button>
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              {data.staff.map((s) => (
-                <button key={s.id} type="button" className="rounded-lg bg-paper px-2 py-2 text-xs" onClick={() => login(s.username, s.password)}>
-                  {s.title}
-                </button>
-              ))}
+            <div className="mb-4 grid grid-cols-2 gap-1 rounded-lg bg-paper p-1 text-sm">
+              <button type="button" onClick={() => setMode("login")} className={`rounded-md py-2 ${mode === "login" ? "bg-clay text-card" : ""}`}>ورود</button>
+              <button type="button" onClick={() => setMode("signup")} className={`rounded-md py-2 ${mode === "signup" ? "bg-clay text-card" : ""}`}>ثبت‌نام</button>
             </div>
-            <p className="mt-2 text-center text-xs text-muted">رمز همه: ۱۲۳۴</p>
+            {mode === "login" ? (
+              <>
+                <input value={user} onChange={(e) => setUser(e.target.value)} placeholder="نام کاربری" autoComplete="username" dir="ltr" className="mb-2 w-full rounded-lg border border-line px-3 py-2 text-right" />
+                <input type="password" value={pass} onChange={(e) => setPass(e.target.value)} placeholder="رمز عبور" autoComplete="current-password" dir="ltr" className="mb-3 w-full rounded-lg border border-line px-3 py-2 text-right" />
+              </>
+            ) : (
+              <>
+                <input value={reg.name} onChange={(e) => setReg({ ...reg, name: e.target.value })} placeholder="نام و نام خانوادگی" autoComplete="name" className="mb-2 w-full rounded-lg border border-line px-3 py-2" />
+                <input value={reg.username} onChange={(e) => setReg({ ...reg, username: e.target.value })} placeholder="نام کاربری (انگلیسی)" autoComplete="username" dir="ltr" className="mb-2 w-full rounded-lg border border-line px-3 py-2 text-right" />
+                <select value={reg.role} onChange={(e) => setReg({ ...reg, role: e.target.value as Role })} className="mb-2 w-full rounded-lg border border-line bg-white px-3 py-2">
+                  {SIGNUP_ROLES.map((r) => <option key={r.role} value={r.role}>{r.title}</option>)}
+                </select>
+                <input type="password" value={reg.password} onChange={(e) => setReg({ ...reg, password: e.target.value })} placeholder="رمز عبور (حداقل ۶ کاراکتر)" autoComplete="new-password" dir="ltr" className="mb-2 w-full rounded-lg border border-line px-3 py-2 text-right" />
+                <input type="password" value={reg.confirm} onChange={(e) => setReg({ ...reg, confirm: e.target.value })} placeholder="تکرار رمز عبور" autoComplete="new-password" dir="ltr" className="mb-3 w-full rounded-lg border border-line px-3 py-2 text-right" />
+              </>
+            )}
+            <button disabled={busy} className="w-full rounded-lg bg-clay py-2.5 text-card disabled:opacity-60" type="submit">{mode === "login" ? "ورود" : "ساخت حساب و ورود"}</button>
+            <p className="mt-3 text-center text-xs text-muted">حساب‌ها فعلاً فقط روی همین دستگاه ذخیره می‌شوند.</p>
           </form>
         </div>
       </div>

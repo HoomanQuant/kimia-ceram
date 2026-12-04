@@ -19,6 +19,9 @@ export type Staff = {
   unit: string;
   username: string;
   password: string;
+  /** حساب‌های ثبت‌نام‌شده: رمز به‌صورت هش PBKDF2 ذخیره می‌شود و password خالی است */
+  salt?: string;
+  hash?: string;
   role: Role;
   active: boolean;
 };
