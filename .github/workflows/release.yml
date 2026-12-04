@@ -19,6 +19,9 @@ concurrency:
 
 env:
   REPO_NAME: ${{ github.event.repository.name }}
+  # اتصال به Supabase (در Settings → Secrets and variables → Actions → Variables)
+  VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+  VITE_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
 
 jobs:
   version:
