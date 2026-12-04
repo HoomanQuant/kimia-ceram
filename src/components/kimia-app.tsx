@@ -15,6 +15,8 @@ import {
   type Step,
 } from "@/lib/demo/model";
 import { createSeed, STORAGE_KEY } from "@/lib/demo/seed";
+import { cloudEnabled as CLOUD } from "@/lib/cloud/client";
+import { useCloud } from "@/lib/cloud/use-cloud";
 import { buildStaff, SIGNUP_ROLES, validateSignup, verifyLogin } from "@/lib/demo/accounts";
 
 type Page = "dash" | "inbox" | "new" | "cases" | "file" | "scale" | "archive" | "notices" | "reports" | "staff" | "settings";
@@ -43,7 +45,7 @@ function canReturn(role: Role) {
 }
 
 export function KimiaApp() {
-  const [data, setData] = useState<DemoState>(createSeed);
+  const [data, setData] = useState<DemoState>(() => (CLOUD ? { session: null, staff: [], cases: [], notices: [], policy: createSeed().policy } : createSeed()));
   const [booted, setBooted] = useState(false);
   const [page, setPage] = useState<Page>("dash");
   const [openId, setOpenId] = useState<string | null>(null);
@@ -56,7 +58,13 @@ export function KimiaApp() {
   const [reg, setReg] = useState({ name: "", username: "", password: "", confirm: "", role: "sales" as Role });
   const [busy, setBusy] = useState(false);
 
+  const cloud = useCloud(data, setData);
+
   useEffect(() => {
+    if (CLOUD) {
+      setBooted(true);
+      return;
+    }
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) setData(JSON.parse(raw) as DemoState);
@@ -66,17 +74,22 @@ export function KimiaApp() {
     setBooted(true);
   }, []);
   useEffect(() => {
-    if (booted) localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    if (booted && !CLOUD) localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
   }, [data, booted]);
 
-  function ping(text: string) {
+  function ping(text: string, ms = 2200) {
     setToast(text);
-    window.setTimeout(() => setToast(""), 2200);
+    window.setTimeout(() => setToast(""), ms);
   }
   function patch(fn: (d: DemoState) => DemoState) {
     setData(fn);
   }
   const me = data.staff.find((s) => s.id === data.session) ?? null;
+  const meId = me?.id;
+  const meRole = me?.role;
+  useEffect(() => {
+    if (meId) setPage(meRole === "weighbridge" ? "scale" : meRole === "archive" ? "archive" : "dash");
+  }, [meId, meRole]);
 
   function notify(text: string, caseId: string, d: DemoState): DemoState {
     return { ...d, notices: [{ id: "n" + Date.now(), text, at: nowStamp(), caseId, read: false }, ...d.notices] };
@@ -88,6 +101,11 @@ export function KimiaApp() {
   async function login(username: string, password: string) {
     setBusy(true);
     try {
+      if (CLOUD) {
+        const r = await cloud.login(username, password);
+        if (r.error) ping(r.error, 4000);
+        return;
+      }
       const found = await verifyLogin(data.staff, username, password);
       if (!found) return ping("نام کاربری یا رمز اشتباه است");
       enter(found);
@@ -98,10 +116,20 @@ export function KimiaApp() {
     }
   }
   async function signup() {
-    const err = validateSignup(data.staff, reg);
+    const err = validateSignup(CLOUD ? [] : data.staff, reg);
     if (err) return ping(err);
     setBusy(true);
     try {
+      if (CLOUD) {
+        const r = await cloud.signup(reg);
+        if (r.error) ping(r.error, 4500);
+        else if (r.info) {
+          ping(r.info, 5000);
+          setMode("login");
+        }
+        if (!r.error) setReg({ name: "", username: "", password: "", confirm: "", role: "sales" });
+        return;
+      }
       const st = await buildStaff(data.staff, reg);
       setData((d) => ({ ...d, staff: [...d.staff, st], session: st.id }));
       setPage(st.role === "weighbridge" ? "scale" : st.role === "archive" ? "archive" : "dash");
@@ -111,6 +139,10 @@ export function KimiaApp() {
     } finally {
       setBusy(false);
     }
+  }
+
+  if (CLOUD && !cloud.ready) {
+    return <div className="grid min-h-screen place-items-center bg-night text-sm text-card">در حال بارگذاری…</div>;
   }
 
   if (!me) {
@@ -155,7 +187,7 @@ export function KimiaApp() {
               </>
             )}
             <button disabled={busy} className="w-full rounded-lg bg-clay py-2.5 text-card disabled:opacity-60" type="submit">{mode === "login" ? "ورود" : "ساخت حساب و ورود"}</button>
-            <p className="mt-3 text-center text-xs text-muted">حساب‌ها فعلاً فقط روی همین دستگاه ذخیره می‌شوند.</p>
+            <p className="mt-3 text-center text-xs text-muted">{CLOUD ? (mode === "signup" ? "حساب جدید پس از تأیید مدیر سیستم فعال می‌شود (کاربر اول، مدیر سیستم است)." : "حساب شما روی سرور ذخیره شده و روی همه دستگاه‌ها کار می‌کند.") : "حساب‌ها فعلاً فقط روی همین دستگاه ذخیره می‌شوند."}</p>
           </form>
         </div>
       </div>
@@ -304,7 +336,7 @@ export function KimiaApp() {
           <div className="border-t border-white/10 p-4 text-sm">
             <div>{who.name}</div>
             <div className="text-xs text-line">{who.title}</div>
-            <button type="button" className="mt-3 flex items-center gap-1 text-xs" onClick={() => patch((d) => ({ ...d, session: null }))}>
+            <button type="button" className="mt-3 flex items-center gap-1 text-xs" onClick={() => (CLOUD ? void cloud.logout() : patch((d) => ({ ...d, session: null })))}>
               <LogOut size={14} /> خروج
             </button>
           </div>
@@ -454,6 +486,7 @@ export function KimiaApp() {
           </main>
         </div>
       </div>
+      {CLOUD && cloud.syncError && <div className="no-print fixed top-10 left-1/2 z-30 -translate-x-1/2 rounded-full bg-bad px-4 py-1.5 text-xs text-card">ارسال به سرور ناموفق بود؛ دوباره تلاش می‌شود.</div>}
       {toast && <div className="fixed bottom-4 left-1/2 z-30 -translate-x-1/2 rounded-full bg-night px-4 py-2 text-sm text-card">{toast}</div>}
     </div>
   );
@@ -929,7 +962,7 @@ function StaffTable({ staff, onToggle }: { staff: DemoState["staff"]; onToggle: 
               <td className="px-3 py-2">{s.name}</td>
               <td className="px-3 py-2">{s.title}</td>
               <td className="px-3 py-2">{s.username}</td>
-              <td className="px-3 py-2">{s.active ? "فعال" : "مسدود"}</td>
+              <td className="px-3 py-2">{s.active ? "فعال" : "غیرفعال / در انتظار تأیید"}</td>
               <td className="px-3 py-2"><button type="button" className="text-clay" onClick={() => onToggle(s.id)}>تغییر وضعیت</button></td>
             </tr>
           ))}

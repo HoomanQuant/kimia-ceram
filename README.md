@@ -41,3 +41,22 @@
 - `npm run build:web` / `build:desktop` / `build:android`
 
 > فایل‌های اصلی پروژه (TanStack Start و `src/routes`) دست‌نخورده‌اند؛ لایه انتشار فقط فایل اضافه کرده است (`index.html`، `src/main.tsx`، `src/web/`، `vite.config.web.ts`، `desktop/`، `.github/`).
+
+---
+
+## اتصال به Supabase (حساب و پرونده مشترک بین همه دستگاه‌ها)
+
+بدون این تنظیمات برنامه مثل قبل محلی کار می‌کند. با تنظیم آن، ثبت‌نام/ورود واقعی، پرونده‌های مشترک، اعلان لحظه‌ای و ذخیره فایل حواله در سرور فعال می‌شود.
+
+1. در [supabase.com](https://supabase.com) یک **New project** بسازید.
+2. `SQL Editor → New query` → محتوای `supabase/schema.sql` را Paste و **Run** کنید (فقط یک بار).
+3. `Authentication → Sign In / Providers → Email` → گزینه **Confirm email** را **خاموش** کنید.
+4. `Project Settings → API`: مقدار **Project URL** و کلید **anon (publishable)** را کپی کنید.
+5. در GitHub: `Settings → Secrets and variables → Actions → Variables → New repository variable`:
+   - `SUPABASE_URL` = Project URL
+   - `SUPABASE_ANON_KEY` = کلید anon
+6. یک push جدید بزنید (یا `Run workflow`) تا نسخه جدید با اتصال ساخته شود.
+
+**اولین کسی که ثبت‌نام کند مدیر سیستم می‌شود.** بقیه پس از ثبت‌نام «در انتظار تأیید» هستند و مدیر سیستم از صفحه «کارکنان» آن‌ها را فعال می‌کند.
+
+محدودیت فعلی: کنترل دسترسی هر نقش (چه کسی می‌تواند کدام مرحله را تأیید کند) فقط در رابط برنامه اعمال می‌شود، نه در دیتابیس.
